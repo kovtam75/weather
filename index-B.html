@@ -1,0 +1,1348 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Budapest – Több forrású időjárás-előrejelző</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070b16;
+      --glass: linear-gradient(180deg, rgba(255,255,255,0.075), rgba(255,255,255,0.025));
+      --glass-2: rgba(255,255,255,0.04);
+      --glass-border: rgba(255,255,255,0.12);
+      --glass-border-strong: rgba(255,255,255,0.22);
+      --text: #eef3ff;
+      --muted: #9aa7c7;
+      --accent: #7dd3fc;
+      --accent-2: #a78bfa;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --rain: #60a5fa;
+      --snow: #e0f2fe;
+      --wind: #c084fc;
+      --prob: #2dd4bf;
+      --pressure: #93c5fd;
+      --humidity: #67e8f9;
+      --feels: #fca5a5;
+      --uv: #fde047;
+      --alert-bg: rgba(251, 191, 36, 0.14);
+      --alert-border: #f59e0b;
+      --radius: 20px;
+      --radius-sm: 14px;
+      --shadow: 0 18px 50px -18px rgba(0,0,0,0.65);
+      --shadow-soft: 0 8px 30px -12px rgba(0,0,0,0.45);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      background: var(--bg);
+      position: relative;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* Aurora háttér */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: -30% -10% auto -10%;
+      height: 80vh;
+      z-index: -2;
+      background:
+        radial-gradient(38% 50% at 14% 18%, rgba(125,211,252,0.30), transparent 62%),
+        radial-gradient(42% 55% at 88% 8%,  rgba(167,139,250,0.30), transparent 62%),
+        radial-gradient(46% 60% at 60% 0%,  rgba(45,212,191,0.20),  transparent 64%),
+        radial-gradient(30% 40% at 30% 0%,  rgba(244,114,182,0.16), transparent 60%);
+      filter: blur(18px);
+      animation: auroraMove 20s ease-in-out infinite alternate;
+    }
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(120% 80% at 50% -10%, transparent 40%, rgba(7,11,22,0.55) 100%),
+        linear-gradient(180deg, rgba(7,11,22,0) 0%, rgba(7,11,22,0.4) 100%);
+      pointer-events: none;
+    }
+    @keyframes auroraMove {
+      0%   { transform: translateY(0) scale(1); }
+      100% { transform: translateY(-5%) scale(1.08); }
+    }
+
+    h1, h2, h3, .hero-temp, .kpi-val, .hero-loc { font-family: 'Sora', 'Inter', sans-serif; }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 22px 16px 64px;
+    }
+
+    /* ---- Top status bar ---- */
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+      font-size: 0.82rem;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(14px);
+      box-shadow: var(--shadow-soft);
+    }
+    .source-badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .src-badge {
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.74rem;
+      border: 1px solid var(--glass-border);
+      background: var(--glass-2);
+      color: var(--muted);
+      transition: .15s;
+    }
+    .src-badge.ok { color: var(--ok); border-color: rgba(52,211,153,.45); background: rgba(52,211,153,.10); }
+    .src-badge.warn { color: var(--warn); border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.10); }
+    .src-badge.err { color: var(--err); border-color: rgba(248,113,113,.5); background: rgba(248,113,113,.10); }
+    .status { color: var(--ok); font-weight: 600; }
+    .status.warn { color: var(--warn); }
+    .status.err { color: var(--err); }
+    .muted-small { font-size: 0.78rem; color: var(--muted); }
+
+    /* ---- Alert banner ---- */
+    .alert-banner {
+      display: none;
+      position: relative;
+      overflow: hidden;
+      background: var(--alert-bg);
+      border: 1px solid var(--alert-border);
+      border-radius: var(--radius-sm);
+      padding: 14px 18px;
+      margin-bottom: 16px;
+      font-size: 0.86rem;
+      box-shadow: 0 0 0 1px rgba(251,191,36,.08), var(--shadow-soft);
+    }
+    .alert-banner.active { display: block; animation: fadeIn .25s ease; }
+    .alert-banner::before {
+      content:""; position:absolute; inset:0;
+      background: linear-gradient(90deg, transparent, rgba(251,191,36,.10), transparent);
+      transform: translateX(-100%);
+      animation: alertSweep 3.5s linear infinite;
+    }
+    @keyframes alertSweep { to { transform: translateX(100%); } }
+    @keyframes fadeIn { from { opacity:0; transform: translateY(-4px);} to {opacity:1; transform:none;} }
+    .alert-chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .alert-chip {
+      background: rgba(15,23,42,.6);
+      border: 1px solid var(--alert-border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.78rem;
+      color: #fde68a;
+    }
+
+    /* ---- Hero ---- */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: var(--radius);
+      padding: 26px 28px;
+      margin-bottom: 18px;
+      background:
+        radial-gradient(120% 140% at 100% 0%, rgba(125,211,252,.16), transparent 55%),
+        radial-gradient(120% 140% at 0% 100%, rgba(167,139,250,.16), transparent 55%),
+        var(--glass);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(16px);
+      box-shadow: var(--shadow);
+    }
+    .hero::after {
+      content:""; position:absolute; top:-40%; right:-10%; width:55%; height:160%;
+      background: radial-gradient(closest-side, rgba(167,139,250,.18), transparent 70%);
+      filter: blur(10px); pointer-events:none;
+    }
+    .hero-main { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:20px; position:relative; z-index:1; }
+    .hero-loc { display:inline-flex; align-items:center; gap:8px; font-weight:600; color:var(--accent); font-size:.92rem; letter-spacing:.02em; }
+    .hero-title { margin: 8px 0 4px; font-size: clamp(1.3rem, 3vw, 2rem); font-weight:800; letter-spacing:-.02em; }
+    .hero-subtitle { color: var(--muted); font-size: .86rem; max-width: 560px; }
+    .hero-temp { font-size: clamp(3.2rem, 9vw, 5.5rem); font-weight:800; line-height:1; letter-spacing:-.04em; margin-top:14px;
+      background: linear-gradient(180deg, #ffffff, #b9c6ff);
+      -webkit-background-clip:text; background-clip:text; color:transparent; }
+    .hero-temp sup { font-size:.34em; font-weight:600; color:var(--accent); vertical-align:super; margin-left:2px; }
+    .hero-cond { margin-top:6px; color:var(--muted); font-size:.95rem; }
+    .hero-cond #hero-cond { color:var(--text); font-weight:600; }
+    .hero-dot { margin: 0 6px; opacity:.5; }
+    .hero-right { display:flex; flex-direction:column; align-items:center; gap:8px; }
+    .hero-icon { width:128px; height:128px; display:flex; align-items:center; justify-content:center;
+      border-radius:50%; background: radial-gradient(closest-side, rgba(255,255,255,.10), transparent 70%);
+      filter: drop-shadow(0 8px 24px rgba(125,211,252,.35)); }
+    #hero-icon .wx-icon { width: 96px !important; height: 96px !important; margin:0 !important; }
+    .hero-updated { font-size:.76rem; color:var(--muted); }
+    .hero-stats { display:flex; flex-wrap:wrap; gap:10px; margin-top:20px; position:relative; z-index:1; }
+    .hero-stat {
+      flex: 1 1 110px; min-width:110px;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--glass-2);
+      border: 1px solid var(--glass-border);
+      display:flex; flex-direction:column; gap:3px;
+    }
+    .hs-label { font-size:.72rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+    .hs-val { font-size:1.12rem; font-weight:700; font-family:'Sora',sans-serif; }
+    .hero-controls { margin-top:20px; position:relative; z-index:1; }
+
+    /* ---- Controls ---- */
+    .controls { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    button, select {
+      background: var(--glass-2);
+      color: var(--text);
+      border: 1px solid var(--glass-border);
+      padding: 9px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-size: .85rem;
+      font-weight: 500;
+      transition: .18s ease;
+      backdrop-filter: blur(8px);
+    }
+    button:hover, select:hover { border-color: var(--accent); color:#fff; transform: translateY(-1px); }
+    button.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #06121f;
+      border-color: transparent;
+      font-weight: 700;
+      box-shadow: 0 6px 18px -6px rgba(125,211,252,.6);
+    }
+    select { padding-right: 30px; appearance:none;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa7c7' stroke-width='2.5' stroke-linecap='round'><path d='M6 9l6 6 6-6'/></svg>");
+      background-repeat:no-repeat; background-position: right 12px center;
+    }
+
+    /* ---- KPI grid ---- */
+    .grid-kpis { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:12px; margin-bottom:18px; }
+    .kpi {
+      position: relative;
+      overflow:hidden;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-sm);
+      padding: 15px 16px;
+      backdrop-filter: blur(14px);
+      box-shadow: var(--shadow-soft);
+      transition: .2s;
+    }
+    .kpi::before {
+      content:""; position:absolute; left:0; top:0; bottom:0; width:3px;
+      background: linear-gradient(180deg, var(--accent), var(--accent-2));
+      opacity:.8;
+    }
+    .kpi:hover { transform: translateY(-3px); border-color: var(--glass-border-strong); }
+    .kpi-label { font-size:.74rem; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+    .kpi-val { font-size:1.6rem; font-weight:700; margin:5px 0; letter-spacing:-.02em; }
+    .kpi-sub { font-size:.76rem; color:var(--muted); }
+
+    /* ---- Panels ---- */
+    .panel {
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 18px;
+      backdrop-filter: blur(16px);
+      box-shadow: var(--shadow);
+    }
+    .panel-header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
+    .panel h2 { margin:0; font-size:1.05rem; font-weight:700; letter-spacing:-.01em; }
+    .panel h2::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:10px; vertical-align:middle; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+
+    /* ---- Collapse ---- */
+    .collapse-toggle {
+      width:100%; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;
+      background: var(--glass-2); border:1px solid var(--glass-border); border-radius: var(--radius-sm);
+      padding: 13px 16px; color: var(--text); text-align:left; transition:.15s;
+    }
+    .collapse-toggle:hover { border-color: var(--accent); background: rgba(255,255,255,.06); }
+    .collapse-title-wrap { display:inline-flex; align-items:center; gap:10px; font-weight:700; font-size:1.02rem; font-family:'Sora',sans-serif; }
+    .chevron-tri {
+      display:inline-block; width:0; height:0;
+      border-left:6px solid transparent; border-right:6px solid transparent;
+      border-top:8px solid var(--accent); transition: transform .2s ease; transform: rotate(0deg); flex-shrink:0;
+    }
+    .collapse-toggle[aria-expanded="false"] .chevron-tri { transform: rotate(-90deg); }
+    .collapse-body { margin-top:14px; }
+    .collapse-body.collapsed { display:none; }
+
+    /* ---- Day strip ---- */
+    .day-strip {
+      display:grid; grid-template-columns: repeat(7, minmax(150px,1fr)); gap:10px;
+      overflow-x:auto; scroll-snap-type:x mandatory; -webkit-overflow-scrolling:touch; padding-bottom:8px;
+    }
+    .day-strip::-webkit-scrollbar { height:8px; }
+    .day-strip::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius:999px; }
+    .day-card {
+      scroll-snap-align:start;
+      background: var(--glass-2); border:1px solid var(--glass-border); border-radius: var(--radius-sm);
+      padding: 13px 14px; cursor:pointer; transition:.18s;
+      display:flex; flex-direction:column; gap:8px;
+    }
+    .day-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .day-card.selected {
+      border-color: transparent;
+      background: linear-gradient(135deg, rgba(125,211,252,.18), rgba(167,139,250,.18));
+      box-shadow: 0 0 0 1.5px var(--accent), 0 10px 30px -10px rgba(125,211,252,.5);
+    }
+    .day-top { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+    .day-name { font-weight:700; font-size:.92rem; }
+    .day-date { font-size:.76rem; color:var(--muted); }
+    .temp-bar-wrap { display:flex; align-items:center; gap:6px; font-size:.8rem; }
+    .temp-min { color:#7dd3fc; min-width:30px; font-weight:600; }
+    .temp-max { color:#fdba74; min-width:30px; text-align:right; font-weight:600; }
+    .temp-track { position:relative; flex:1; height:7px; border-radius:999px; background: rgba(255,255,255,.08); overflow:hidden; }
+    .temp-fill { position:absolute; top:0; bottom:0; border-radius:999px; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f97316); }
+    .day-rain-row { display:flex; justify-content:space-between; align-items:center; font-size:.78rem; color:#93c5fd; gap:4px; }
+    .day-meta-row { display:flex; justify-content:space-between; align-items:center; font-size:.74rem; color:var(--muted); gap:4px; flex-wrap:wrap; }
+    .day-snow-badge { font-size:.71rem; color:var(--snow); background: rgba(186,230,253,.14); border:1px solid rgba(186,230,253,.35); border-radius:999px; padding:1px 7px; }
+    .day-prob-badge { font-size:.72rem; color:var(--prob); background: rgba(45,212,191,.12); border:1px solid rgba(45,212,191,.35); border-radius:999px; padding:1px 7px; }
+    .day-uv-badge { font-size:.71rem; color:var(--uv); background: rgba(253,224,71,.12); border:1px solid rgba(253,224,71,.35); border-radius:999px; padding:1px 7px; }
+
+    /* ---- Thresholds / weights ---- */
+    .thresholds-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:14px; }
+    .threshold-item { display:inline-flex; align-items:center; gap:8px; background:var(--glass-2); border:1px solid var(--glass-border); border-radius:12px; padding:8px 12px; font-size:.84rem; }
+    .settings-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(210px,1fr)); gap:10px; align-items:center; }
+    .weight-box { background:var(--glass-2); border:1px solid var(--glass-border); border-radius: var(--radius-sm); padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+    .weight-top { display:flex; justify-content:space-between; align-items:center; font-size:.86rem; }
+    .weight-top label { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; }
+    .source-dot { width:11px; height:11px; border-radius:50%; display:inline-block; background: var(--dot-color, #38bdf8); box-shadow: 0 0 10px var(--dot-color, #38bdf8); }
+    input[type="range"] { width:100%; accent-color: var(--accent); cursor:pointer; height:6px; }
+    input[type="number"] { background: rgba(255,255,255,.05); color:var(--text); border:1px solid var(--glass-border); border-radius:8px; padding:5px 9px; width:84px; font-size:.86rem; }
+    input[type="number"]:focus { outline:none; border-color: var(--accent); }
+    input[type="checkbox"] { accent-color: var(--accent); width:16px; height:16px; cursor:pointer; }
+
+    /* ---- Charts ---- */
+    .chart-wrap { position:relative; height:300px; }
+    .chart-fallback { display:none; padding:18px; border-radius: var(--radius-sm); background:var(--glass-2); border:1px dashed var(--glass-border); color:var(--warn); font-size:.86rem; }
+    .chart-fallback.active { display:block; }
+
+    /* ---- Table ---- */
+    .table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius: var(--radius-sm); }
+    .table-wrap::-webkit-scrollbar { height:8px; }
+    .table-wrap::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius:999px; }
+    table { width:100%; border-collapse:collapse; font-size:.84rem; }
+    th, td { padding:9px 12px; border-bottom:1px solid rgba(255,255,255,.08); text-align:left; white-space:nowrap; }
+    th { color:var(--muted); font-weight:600; background: rgba(255,255,255,.04); position:sticky; top:0; }
+    tbody tr { transition: background .12s; }
+    tbody tr:hover { background: rgba(255,255,255,.04); }
+    th:first-child, td:first-child { position:sticky; left:0; z-index:2; background: rgba(13,20,38,.92); border-right:1px solid var(--glass-border); }
+    th:first-child { background: rgba(20,28,48,.95); }
+    tr.wx-alert td { background: rgba(251,191,36,.12); }
+    tr.wx-alert td:first-child { background: rgba(38,30,20,.95); }
+    tr.wx-alert td.alert-cell { color:#fde68a; font-weight:700; }
+
+    .rain-cell-wrap { display:inline-flex; align-items:center; gap:8px; min-width:120px; }
+    .rain-bar-track { width:54px; height:7px; border-radius:999px; background: rgba(255,255,255,.08); overflow:hidden; flex-shrink:0; }
+    .rain-bar-fill { height:100%; border-radius:999px; width: var(--bar-pct, 0%); background: linear-gradient(90deg, #38bdf8, #3b82f6); }
+    .rain-bar-fill.over { background: linear-gradient(90deg, #fbbf24, #f97316); }
+    .snow-pill { display:inline-block; font-size:.74rem; font-weight:600; color:var(--snow); background: rgba(186,230,253,.14); border:1px solid rgba(186,230,253,.35); border-radius:999px; padding:1px 8px; }
+    .snow-pill.over { color:#fde68a; background: rgba(251,191,36,.2); border-color:var(--alert-border); }
+    .wind-pill { display:inline-block; font-size:.74rem; font-weight:600; color:#e9d5ff; background: rgba(192,132,252,.14); border:1px solid rgba(192,132,252,.35); border-radius:999px; padding:1px 8px; }
+    .wind-pill.over { color:#fde68a; background: rgba(251,191,36,.2); border-color:var(--alert-border); }
+    .prob-pill { display:inline-block; font-size:.75rem; font-weight:600; color:var(--prob); background: rgba(45,212,191,.12); border:1px solid rgba(45,212,191,.35); border-radius:999px; padding:1px 8px; }
+    .pressure-pill { display:inline-block; font-size:.74rem; font-weight:600; color:var(--pressure); background: rgba(147,197,253,.12); border:1px solid rgba(147,197,253,.35); border-radius:999px; padding:1px 8px; }
+    .humidity-pill { display:inline-block; font-size:.74rem; font-weight:600; color:var(--humidity); background: rgba(103,232,249,.12); border:1px solid rgba(103,232,249,.35); border-radius:999px; padding:1px 8px; }
+    .feels-pill { display:inline-block; font-size:.74rem; font-weight:600; color:var(--feels); background: rgba(252,165,165,.12); border:1px solid rgba(252,165,165,.35); border-radius:999px; padding:1px 8px; }
+    .uv-pill { display:inline-block; font-size:.74rem; font-weight:700; border-radius:999px; padding:1px 8px; border:1px solid rgba(253,224,71,.35); background: rgba(253,224,71,.12); color:var(--uv); }
+    .uv-pill.mod { color:#fed7aa; background: rgba(251,146,60,.16); border-color: rgba(251,146,60,.45); }
+    .uv-pill.high { color:#fecaca; background: rgba(248,113,113,.2); border-color: rgba(248,113,113,.5); }
+    .wx-icon { width:17px; height:17px; vertical-align:middle; margin-right:6px; flex-shrink:0; }
+    .spread-pill { display:inline-block; font-size:.72rem; color:#cbd5e1; background: rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14); border-radius:999px; padding:1px 7px; margin-left:5px; }
+
+    @media (max-width: 720px) {
+      .hero { padding: 20px 18px; }
+      .hero-main { flex-direction: column; align-items: flex-start; }
+      .hero-right { align-self: center; }
+      .chart-wrap { height: 250px; }
+      .kpi-val { font-size: 1.4rem; }
+      .collapse-title-wrap { font-size: .94rem; }
+      .panel { padding: 14px; border-radius: var(--radius-sm); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="status-bar">
+      <div id="status" class="status">Adatok betöltése...</div>
+      <div class="source-badges">
+        <span id="badge-openmeteo" class="src-badge">Open-Meteo: --</span>
+        <span id="badge-metno" class="src-badge">MET Norway: --</span>
+        <span id="station-badge" class="muted-small">Budapest állomás mérés: --</span>
+      </div>
+    </div>
+
+    <div id="wx-alert-banner" class="alert-banner">
+      <strong>Időjárás-riasztás</strong> (Csapadék ≥ <span id="banner-rain-val">1.0</span> mm/ó • Széllökés ≥ <span id="banner-gust-val">50</span> km/h • Hó ≥ <span id="banner-snow-val">1.0</span> cm/ó):
+      <div id="alert-chips" class="alert-chips"></div>
+    </div>
+
+    <section class="hero">
+      <div class="hero-main">
+        <div class="hero-left">
+          <div class="hero-loc">📍 Budapest, Magyarország</div>
+          <h1 class="hero-title">Több forrású időjárás-előrejelző</h1>
+          <div class="hero-subtitle">47.4979° É, 19.0402° K • Hőmérséklet, hőérzet, UV-index, csapadék, hó, szél, nyomás és páratartalom</div>
+          <div class="hero-subtitle" style="margin-top:6px; color:var(--accent);">Ingyenes, több modelles tájékoztatás a napi tervezéshez, kirándulókhoz és sportolóknak</div>
+          <div class="hero-temp"><span id="hero-temp">--</span><sup>°C</sup></div>
+          <div class="hero-cond"><span id="hero-cond">Betöltés…</span> <span class="hero-dot">•</span> Hőérzet <span id="hero-feels">–</span></div>
+        </div>
+        <div class="hero-right">
+          <div id="hero-icon" class="hero-icon"></div>
+          <div class="hero-updated" id="hero-updated">Frissítve: –</div>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat"><span class="hs-label">Szél</span><span class="hs-val" id="hero-wind">–</span></div>
+        <div class="hero-stat"><span class="hs-label">Széllökés</span><span class="hs-val" id="hero-gust">–</span></div>
+        <div class="hero-stat"><span class="hs-label">Páratartalom</span><span class="hs-val" id="hero-humidity">–</span></div>
+        <div class="hero-stat"><span class="hs-label">Légnyomás</span><span class="hs-val" id="hero-pressure">–</span></div>
+        <div class="hero-stat"><span class="hs-label">Csapadék</span><span class="hs-val" id="hero-precip">–</span></div>
+        <div class="hero-stat"><span class="hs-label">UV-index</span><span class="hs-val" id="hero-uv">–</span></div>
+      </div>
+      <div class="controls hero-controls">
+        <button id="btn-48h" class="active">48 óra</button>
+        <button id="btn-7d">7 nap</button>
+        <select id="auto-refresh-select" title="Automatikus háttérfrissítés">
+          <option value="0">Auto frissítés: Ki</option>
+          <option value="1800000">Auto: 30 perc</option>
+          <option value="3600000" selected>Auto: 60 perc</option>
+        </select>
+        <button id="btn-clear-day" style="display:none;">Nap-szűrő törlése</button>
+        <button id="btn-reset-weights">Alap súlyok</button>
+        <button id="btn-refresh">Frissítés</button>
+      </div>
+    </section>
+
+    <div class="grid-kpis">
+      <div class="kpi"><div class="kpi-label">Aktuális súlyozott hőmérséklet</div><div class="kpi-val" id="kpi-temp">-- °C</div><div class="kpi-sub" id="kpi-temp-range">Modell-szórás: --</div></div>
+      <div class="kpi"><div class="kpi-label">Hőérzet (súlyozott)</div><div class="kpi-val" id="kpi-feels">-- °C</div><div class="kpi-sub" id="kpi-feels-sub">Modell-szórás: --</div></div>
+      <div class="kpi"><div class="kpi-label">Max. UV-index (aktív nézet)</div><div class="kpi-val" id="kpi-uv">--</div><div class="kpi-sub" id="kpi-uv-sub">Besorolás: --</div></div>
+      <div class="kpi"><div class="kpi-label">Szélsebesség / széllökés</div><div class="kpi-val" id="kpi-wind">-- km/h</div><div class="kpi-sub" id="kpi-wind-sub">Lökés: -- • Szórás: --</div></div>
+      <div class="kpi"><div class="kpi-label">Légnyomás (súlyozott)</div><div class="kpi-val" id="kpi-pressure">-- hPa</div><div class="kpi-sub" id="kpi-pressure-sub">Modell-szórás: --</div></div>
+      <div class="kpi"><div class="kpi-label">Relatív páratartalom (súlyozott)</div><div class="kpi-val" id="kpi-humidity">-- %</div><div class="kpi-sub" id="kpi-humidity-sub">Modell-szórás: --</div></div>
+      <div class="kpi"><div class="kpi-label">Várható hóesés (24 óra / 7 nap)</div><div class="kpi-val" id="kpi-snow-24">-- cm</div><div class="kpi-sub" id="kpi-snow-7d">7 napos hóösszeg: -- cm</div></div>
+      <div class="kpi"><div class="kpi-label">Várható csapadék (24 óra / 7 nap)</div><div class="kpi-val" id="kpi-rain-24">-- mm</div><div class="kpi-sub" id="kpi-rain-7d">7 napos összeg: -- mm</div></div>
+      <div class="kpi"><div class="kpi-label">Csapadék esélye (következő 6 óra)</div><div class="kpi-val" id="kpi-prob-6h">-- %</div><div class="kpi-sub" id="kpi-prob-sub">Max. csapadékvalószínűség</div></div>
+      <div class="kpi"><div class="kpi-label">Riasztási órák (aktív nézet)</div><div class="kpi-val" id="kpi-alerts">0 óra</div><div class="kpi-sub" id="kpi-alert-sub">Küszöbök: 1.0 mm • 50 km/h • 1.0 cm</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>7 napos kártyacsík (mobilon oldalra csúsztatható • kattints a szűréshez)</h2>
+        <span class="muted-small" id="day-filter-info">Minden nap látható</span>
+      </div>
+      <div class="day-strip" id="day-strip"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Modell-súlyok (hazai + globális) és riasztási küszöbök</h2>
+        <span class="muted-small" id="normalized-info">Súlyok: --</span>
+      </div>
+      <div class="thresholds-bar">
+        <div class="threshold-item"><label for="threshold-rain-input">Csapadék (mm/ó):</label><input id="threshold-rain-input" type="number" min="0" max="100" step="0.5" value="1.0" /></div>
+        <div class="threshold-item"><label for="threshold-gust-input">Széllökés (km/h):</label><input id="threshold-gust-input" type="number" min="0" max="250" step="5" value="50" /></div>
+        <div class="threshold-item"><label for="threshold-snow-input">Hóesés (cm/ó):</label><input id="threshold-snow-input" type="number" min="0" max="100" step="0.5" value="1.0" /></div>
+      </div>
+      <div class="settings-grid" id="weight-controls"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Hőmérséklet (°C) forrásonként + modell-szórás (min–max sáv)</h2>
+        <span class="muted-small">A szürke sáv a modellek közötti eltérést mutatja</span>
+      </div>
+      <div class="chart-wrap"><canvas id="tempChart"></canvas></div>
+      <div id="temp-chart-fallback" class="chart-fallback">A hőmérsékleti grafikon nem jeleníthető meg, mert a Chart.js könyvtár nem töltődött be.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Csapadékmennyiség (mm), hóesés (cm) és valószínűség (%)</h2>
+        <span class="muted-small">Oszlopok: csapadék (mm) és hó (cm) • Türkiz vonal: csapadék esélye (%)</span>
+      </div>
+      <div class="chart-wrap"><canvas id="rainChart"></canvas></div>
+      <div id="rain-chart-fallback" class="chart-fallback">A csapadékgrafikon nem jeleníthető meg, mert a Chart.js könyvtár nem töltődött be.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Szélsebesség és széllökés (km/h) forrásonként</h2>
+        <span class="muted-small">Folytonos vonalak: 10 m-es szélsebesség • Szaggatott fehér: széllökés • Sárga: riasztási küszöb</span>
+      </div>
+      <div class="chart-wrap"><canvas id="windChart"></canvas></div>
+      <div id="wind-chart-fallback" class="chart-fallback">A szélgrafikon nem jeleníthető meg, mert a Chart.js könyvtár nem töltődött be.</div>
+    </div>
+
+    <div class="panel">
+      <button id="btn-toggle-table" class="collapse-toggle" type="button" aria-expanded="true" aria-controls="table-collapse-body">
+        <span class="collapse-title-wrap">
+          <span class="chevron-tri" aria-hidden="true"></span>
+          <span>Óránkénti összehasonlító táblázat (oldalra görgethető, rögzített időoszloppal)</span>
+        </span>
+        <span class="muted-small" id="table-toggle-hint">Kattints az összecsukáshoz</span>
+      </button>
+      <div id="table-collapse-body" class="collapse-body">
+        <div class="panel-header">
+          <span class="muted-small">Teljes aktív nézet • Hőérzet (°C) • UV • Nyomás (hPa) • Páratartalom (%) • Esély (%) • Hó (cm) • Szél / Lökés</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Időpont</th><th>Súlyozott °C</th><th>Hőérzet °C</th><th>UV</th><th>Nyomás (hPa)</th><th>Páratartalom %</th><th>Esély %</th><th>Súlyozott mm</th><th>Hó (cm)</th><th>Szél / Lökés</th>
+                <th>Hazai/EU °C</th><th>ECMWF °C</th><th>ICON °C</th><th>GFS °C</th><th>MET.no °C</th>
+                <th>Hazai/EU mm</th><th>ECMWF mm</th><th>ICON mm</th><th>GFS mm</th><th>MET.no mm</th>
+              </tr>
+            </thead>
+            <tbody id="forecast-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const LAT = 47.4979;
+    const LON = 19.0402;
+    const TZ = "Europe/Budapest";
+    const PREFS_KEY = "bp_weather_prefs_v5";
+    const CACHE_KEY = "bp_weather_cache_v6";
+
+    const DEFAULT_THRESHOLDS = { rainMm: 1.0, gustKmh: 50, snowCm: 1.0 };
+
+    const SOURCES = [
+      { id: "hu_eu", name: "Hazai / ICON-EU", color: "#fb7185", enabled: true, weight: 30, defaultWeight: 30 },
+      { id: "ecmwf", name: "ECMWF",           color: "#f97316", enabled: true, weight: 30, defaultWeight: 30 },
+      { id: "icon",  name: "DWD ICON",        color: "#38bdf8", enabled: true, weight: 15, defaultWeight: 15 },
+      { id: "gfs",   name: "NOAA GFS",        color: "#a78bfa", enabled: true, weight: 10, defaultWeight: 10 },
+      { id: "metno", name: "MET Norway",      color: "#34d399", enabled: true, weight: 15, defaultWeight: 15 }
+    ];
+
+    let state = {
+      mode: "48h",
+      thresholds: { ...DEFAULT_THRESHOLDS },
+      autoRefreshMs: 3600000,
+      tableCollapsed: false,
+      selectedDay: null,
+      hourlyRows: [],
+      stationCurrent: null,
+      cacheSavedAt: null,
+      sourceMeta: {
+        openMeteo: { state: "idle", detail: "--" },
+        metNo: { state: "idle", detail: "--" }
+      }
+    };
+
+    let tempChart, rainChart, windChart, autoTimer = null;
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (typeof text === "string") node.textContent = text;
+      return node;
+    }
+
+    function uvCategoryLabel(uv) {
+      if (typeof uv !== "number" || Number.isNaN(uv)) return "--";
+      if (uv < 3) return "Alacsony (0–2)";
+      if (uv < 6) return "Mérsékelt (3–5)";
+      if (uv < 8) return "Magas (6–7)";
+      if (uv < 11) return "Nagyon magas (8–10)";
+      return "Extrém (11+)";
+    }
+
+    function uvBadgeClass(uv) {
+      if (typeof uv !== "number" || Number.isNaN(uv)) return "uv-pill";
+      if (uv >= 8) return "uv-pill high";
+      if (uv >= 3) return "uv-pill mod";
+      return "uv-pill";
+    }
+
+    function formatAge(timestampMs) {
+      if (!timestampMs) return "ismeretlen korú";
+      const diffMin = Math.max(0, Math.round((Date.now() - timestampMs) / 60000));
+      if (diffMin < 1) return "kevesebb mint 1 perce";
+      if (diffMin < 60) return `${diffMin} perce`;
+      const hours = Math.floor(diffMin / 60);
+      const mins = diffMin % 60;
+      return mins > 0 ? `${hours} órája és ${mins} perce` : `${hours} órája`;
+    }
+
+    function savePreferences() {
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify({
+          mode: state.mode,
+          thresholds: state.thresholds,
+          autoRefreshMs: state.autoRefreshMs,
+          tableCollapsed: state.tableCollapsed,
+          sources: SOURCES.map(s => ({ id: s.id, enabled: s.enabled, weight: s.weight }))
+        }));
+      } catch (_) {}
+    }
+
+    function loadPreferences() {
+      try {
+        const raw = localStorage.getItem(PREFS_KEY) || localStorage.getItem("bp_weather_prefs_v4") || localStorage.getItem("bp_weather_prefs_v3");
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed.mode === "48h" || parsed.mode === "7d") state.mode = parsed.mode;
+        if (typeof parsed.tableCollapsed === "boolean") state.tableCollapsed = parsed.tableCollapsed;
+        if (parsed.thresholds) {
+          if (typeof parsed.thresholds.rainMm === "number" && parsed.thresholds.rainMm >= 0) state.thresholds.rainMm = parsed.thresholds.rainMm;
+          if (typeof parsed.thresholds.gustKmh === "number" && parsed.thresholds.gustKmh >= 0) state.thresholds.gustKmh = parsed.thresholds.gustKmh;
+          if (typeof parsed.thresholds.snowCm === "number" && parsed.thresholds.snowCm >= 0) state.thresholds.snowCm = parsed.thresholds.snowCm;
+        } else if (typeof parsed.thresholdMm === "number" && parsed.thresholdMm >= 0) {
+          state.thresholds.rainMm = parsed.thresholdMm;
+        }
+        if (typeof parsed.autoRefreshMs === "number" && parsed.autoRefreshMs >= 0) state.autoRefreshMs = parsed.autoRefreshMs;
+        if (Array.isArray(parsed.sources)) {
+          for (const s of parsed.sources) {
+            const target = SOURCES.find(x => x.id === s.id);
+            if (!target) continue;
+            if (typeof s.enabled === "boolean") target.enabled = s.enabled;
+            if (typeof s.weight === "number") target.weight = Math.max(0, Math.min(100, s.weight));
+          }
+        }
+      } catch (_) {}
+    }
+
+    function saveCache() {
+      try {
+        const savedAt = Date.now();
+        state.cacheSavedAt = savedAt;
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt, hourlyRows: state.hourlyRows, stationCurrent: state.stationCurrent, sourceMeta: state.sourceMeta }));
+      } catch (_) {}
+    }
+
+    function loadCache() {
+      try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.hourlyRows) && parsed.hourlyRows.length) {
+          state.hourlyRows = parsed.hourlyRows;
+          state.stationCurrent = parsed.stationCurrent || null;
+          state.cacheSavedAt = typeof parsed.savedAt === "number" ? parsed.savedAt : null;
+          if (parsed.sourceMeta?.openMeteo) state.sourceMeta.openMeteo = { state: "cache", detail: parsed.sourceMeta.openMeteo.detail || "gyorsítótár" };
+          if (parsed.sourceMeta?.metNo) state.sourceMeta.metNo = { state: "cache", detail: parsed.sourceMeta.metNo.detail || "gyorsítótár" };
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function applyTableCollapseUi() {
+      const btn = document.getElementById("btn-toggle-table");
+      const body = document.getElementById("table-collapse-body");
+      const hint = document.getElementById("table-toggle-hint");
+      const expanded = !state.tableCollapsed;
+      btn.setAttribute("aria-expanded", String(expanded));
+      body.classList.toggle("collapsed", state.tableCollapsed);
+      hint.textContent = expanded ? "Kattints az összecsukáshoz" : "Kattints a kinyitáshoz";
+    }
+
+    function renderSourceBadges() {
+      const omBadge = document.getElementById("badge-openmeteo");
+      const metBadge = document.getElementById("badge-metno");
+      const applyBadge = (node, label, meta) => {
+        node.className = "src-badge";
+        if (meta.state === "ok") { node.classList.add("ok"); node.textContent = `${label}: OK (${meta.detail})`; }
+        else if (meta.state === "cache") { node.classList.add("warn"); node.textContent = `${label}: gyorsítótár (${meta.detail})`; }
+        else if (meta.state === "err") { node.classList.add("err"); node.textContent = `${label}: hiba (${meta.detail})`; }
+        else { node.textContent = `${label}: --`; }
+      };
+      applyBadge(omBadge, "Open-Meteo", state.sourceMeta.openMeteo);
+      applyBadge(metBadge, "MET Norway", state.sourceMeta.metNo);
+    }
+
+    function syncUiFromState() {
+      document.getElementById("threshold-rain-input").value = String(state.thresholds.rainMm);
+      document.getElementById("threshold-gust-input").value = String(state.thresholds.gustKmh);
+      document.getElementById("threshold-snow-input").value = String(state.thresholds.snowCm);
+      document.getElementById("auto-refresh-select").value = String(state.autoRefreshMs);
+      document.getElementById("btn-48h").classList.toggle("active", state.mode === "48h");
+      document.getElementById("btn-7d").classList.toggle("active", state.mode === "7d");
+      applyTableCollapseUi();
+      syncWeightSliders();
+    }
+
+    function setupAutoRefresh() {
+      if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+      if (state.autoRefreshMs > 0) {
+        autoTimer = setInterval(() => { if (!document.hidden) loadData(); }, state.autoRefreshMs);
+      }
+    }
+
+    function getNormalizedWeights() {
+      const active = SOURCES.filter(s => s.enabled && s.weight > 0);
+      const total = active.reduce((acc, s) => acc + s.weight, 0);
+      const map = new Map();
+      if (!active.length || total <= 0) return map;
+      active.forEach(s => map.set(s.id, s.weight / total));
+      return map;
+    }
+
+    function weightedAvg(objBySource) {
+      if (!objBySource) return null;
+      const weights = getNormalizedWeights();
+      let num = 0, den = 0;
+      for (const [id, w] of weights.entries()) {
+        const val = objBySource[id];
+        if (typeof val === "number" && !Number.isNaN(val)) { num += val * w; den += w; }
+      }
+      return den > 0 ? num / den : null;
+    }
+
+    function activeStats(objBySource) {
+      if (!objBySource) return { min: null, max: null, spread: null };
+      const activeIds = SOURCES.filter(s => s.enabled).map(s => s.id);
+      const vals = activeIds.map(id => objBySource[id]).filter(v => typeof v === "number" && !Number.isNaN(v));
+      if (!vals.length) return { min: null, max: null, spread: null };
+      const min = Math.min(...vals), max = Math.max(...vals);
+      return { min, max, spread: max - min };
+    }
+
+    function evaluateRowAlerts(row) {
+      const rain = weightedAvg(row.precip) ?? 0;
+      const gust = weightedAvg(row.gust) ?? weightedAvg(row.wind) ?? 0;
+      const snow = weightedAvg(row.snow) ?? 0;
+      const overRain = state.thresholds.rainMm > 0 && rain >= state.thresholds.rainMm;
+      const overGust = state.thresholds.gustKmh > 0 && gust >= state.thresholds.gustKmh;
+      const overSnow = state.thresholds.snowCm > 0 && snow >= state.thresholds.snowCm;
+      const reasons = [];
+      if (overRain) reasons.push(`${rain.toFixed(1)} mm`);
+      if (overGust) reasons.push(`lökés ${Math.round(gust)} km/h`);
+      if (overSnow) reasons.push(`hó ${snow.toFixed(1)} cm`);
+      return { rain, gust, snow, overRain, overGust, overSnow, any: overRain || overGust || overSnow, reasons };
+    }
+
+    function buildWeatherIconNode(rainMm, snowCm, probPct, isNight) {
+      const svgNS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(svgNS, "svg");
+      svg.setAttribute("class", "wx-icon");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("fill", "none");
+
+      if ((snowCm ?? 0) > 0.05) {
+        const cloud = document.createElementNS(svgNS, "path");
+        cloud.setAttribute("d", "M6.5 14.5h10.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 6.8 3.2 3.2 0 0 0 6.5 14.5Z");
+        cloud.setAttribute("fill", "#cbd5e1");
+        svg.appendChild(cloud);
+        const snowDots = document.createElementNS(svgNS, "path");
+        snowDots.setAttribute("d", "M8 18h.01M12 19.5h.01M16 18h.01");
+        snowDots.setAttribute("stroke", "#e0f2fe");
+        snowDots.setAttribute("stroke-width", "2.6");
+        snowDots.setAttribute("stroke-linecap", "round");
+        svg.appendChild(snowDots);
+        return svg;
+      }
+
+      if (rainMm >= 1.0 || rainMm > 0.05 || (probPct ?? 0) >= 45) {
+        const cloud = document.createElementNS(svgNS, "path");
+        cloud.setAttribute("d", "M6.5 15h10.5a3.5 3.5 0 0 0 .4-6.98A5 5 0 0 0 7.8 7.3 3.2 3.2 0 0 0 6.5 15Z");
+        cloud.setAttribute("fill", rainMm >= 1.0 ? "#64748b" : "#94a3b8");
+        svg.appendChild(cloud);
+        const drops = document.createElementNS(svgNS, "path");
+        drops.setAttribute("d", rainMm >= 1.0 ? "M8 18l-1 3M12 18l-1 3M16 18l-1 3" : "M10 18l-0.7 2.5M14.5 18l-0.7 2.5");
+        drops.setAttribute("stroke", "#38bdf8");
+        drops.setAttribute("stroke-width", "2");
+        drops.setAttribute("stroke-linecap", "round");
+        svg.appendChild(drops);
+        return svg;
+      }
+
+      if (isNight) {
+        const moon = document.createElementNS(svgNS, "path");
+        moon.setAttribute("d", "M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z");
+        moon.setAttribute("fill", "#cbd5e1");
+        svg.appendChild(moon);
+        return svg;
+      }
+
+      const circle = document.createElementNS(svgNS, "circle");
+      circle.setAttribute("cx", "12");
+      circle.setAttribute("cy", "12");
+      circle.setAttribute("r", "4.5");
+      circle.setAttribute("fill", "#fbbf24");
+      svg.appendChild(circle);
+      const rays = document.createElementNS(svgNS, "path");
+      rays.setAttribute("d", "M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8");
+      rays.setAttribute("stroke", "#fbbf24");
+      rays.setAttribute("stroke-width", "1.8");
+      rays.setAttribute("stroke-linecap", "round");
+      svg.appendChild(rays);
+      return svg;
+    }
+
+    function describeCondition(rainMm, snowCm, probPct, isNight, wTemp) {
+      if ((snowCm ?? 0) > 0.05) return "Hóesés";
+      if ((rainMm ?? 0) >= 1.0) return "Eső";
+      if ((rainMm ?? 0) > 0.05) return "Gyenge eső";
+      if ((probPct ?? 0) >= 45) return "Csapadékesély";
+      if (isNight) return "Tiszta éjszaka";
+      if (wTemp !== null && wTemp >= 25) return "Napos, meleg";
+      if (wTemp !== null && wTemp <= 0) return "Hideg, tiszta";
+      return "Napos";
+    }
+
+    function renderHero() {
+      const cur = state.stationCurrent;
+      const first = state.hourlyRows[0];
+      const wTemp = cur ? cur.temp : (first ? weightedAvg(first.temp) : null);
+      const feels = cur ? cur.feels : (first ? weightedAvg(first.feels) : null);
+      const setText = (id, txt) => { const n = document.getElementById(id); if (n) n.textContent = txt; };
+      setText("hero-temp", wTemp !== null ? `${Math.round(wTemp)}` : "--");
+      setText("hero-feels", feels !== null ? `${Math.round(feels)}°C` : "–");
+      setText("hero-wind", cur && cur.windSpeed != null ? `${Math.round(cur.windSpeed)} km/h` : "–");
+      setText("hero-gust", cur && cur.windGust != null ? `${Math.round(cur.windGust)} km/h` : "–");
+      setText("hero-humidity", cur && cur.humidity != null ? `${Math.round(cur.humidity)}%` : "–");
+      setText("hero-pressure", cur && cur.pressure != null ? `${Math.round(cur.pressure)} hPa` : "–");
+      setText("hero-precip", cur && cur.precip != null ? `${cur.precip.toFixed(1)} mm` : "–");
+      const uv = first ? weightedAvg(first.uv) : null;
+      setText("hero-uv", uv != null ? uv.toFixed(1) : "–");
+      const rain = first ? weightedAvg(first.precip) : (cur ? cur.precip : 0);
+      const snow = first ? weightedAvg(first.snow) : 0;
+      const prob = first ? weightedAvg(first.prob) : 0;
+      const isNight = first ? (first.hour < 6 || first.hour >= 20) : false;
+      setText("hero-cond", describeCondition(rain, snow, prob, isNight, wTemp));
+      const iconWrap = document.getElementById("hero-icon");
+      if (iconWrap) iconWrap.replaceChildren(buildWeatherIconNode(rain ?? 0, snow ?? 0, prob ?? 0, isNight));
+      setText("hero-updated", state.cacheSavedAt ? `Frissítve: ${new Date(state.cacheSavedAt).toLocaleTimeString("hu-HU")}` : "Frissítve: –");
+    }
+
+    function buildWeightControls() {
+      const container = document.getElementById("weight-controls");
+      const frag = document.createDocumentFragment();
+      SOURCES.forEach(src => {
+        const box = el("div", "weight-box");
+        const top = el("div", "weight-top");
+        const lbl = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.id = `w-cb-${src.id}`; cb.checked = src.enabled;
+        const dot = el("span", "source-dot");
+        dot.style.setProperty("--dot-color", src.color);
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = src.name;
+        lbl.append(cb, dot, nameSpan);
+        const valSpan = el("span", null, `${src.weight}`);
+        valSpan.id = `w-val-${src.id}`;
+        const slider = document.createElement("input");
+        slider.type = "range"; slider.id = `w-slider-${src.id}`; slider.min = "0"; slider.max = "100"; slider.step = "5";
+        slider.value = String(src.weight); slider.disabled = !src.enabled;
+        cb.addEventListener("change", () => { src.enabled = cb.checked; slider.disabled = !cb.checked; savePreferences(); renderAll(); });
+        slider.addEventListener("input", () => { src.weight = Number(slider.value); valSpan.textContent = `${src.weight}`; savePreferences(); renderAll(); });
+        top.append(lbl, valSpan);
+        box.append(top, slider);
+        frag.appendChild(box);
+      });
+      container.replaceChildren(frag);
+    }
+
+    function syncWeightSliders() {
+      SOURCES.forEach(src => {
+        const valSpan = document.getElementById(`w-val-${src.id}`);
+        const slider = document.getElementById(`w-slider-${src.id}`);
+        const cb = document.getElementById(`w-cb-${src.id}`);
+        if (valSpan) valSpan.textContent = `${src.weight}`;
+        if (slider) { slider.value = String(src.weight); slider.disabled = !src.enabled; }
+        if (cb) cb.checked = src.enabled;
+      });
+    }
+
+    async function fetchOpenMeteoMultiModel() {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}` +
+        `&current=temperature_2m,apparent_temperature,precipitation,wind_speed_10m,wind_gusts_10m,pressure_msl,relative_humidity_2m` +
+        `&hourly=temperature_2m,apparent_temperature,uv_index,precipitation,precipitation_probability,snowfall,wind_speed_10m,wind_gusts_10m,pressure_msl,relative_humidity_2m` +
+        `&wind_speed_unit=kmh&models=icon_eu,ecmwf_ifs025,icon_seamless,gfs_seamless&timezone=${encodeURIComponent(TZ)}&forecast_days=7`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function fetchMetNorway() {
+      const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${LAT}&lon=${LON}`;
+      const res = await fetch(url, { headers: { "Accept": "application/json" } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const map = new Map();
+      const fmt = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      for (const item of (json?.properties?.timeseries || [])) {
+        const localStr = fmt.format(new Date(item.time)).replace(" ", "T").slice(0, 13) + ":00";
+        const details = item.data?.instant?.details || {};
+        const temp = details.air_temperature;
+        const pressure = typeof details.air_pressure_at_sea_level === "number" ? details.air_pressure_at_sea_level : null;
+        const humidity = typeof details.relative_humidity === "number" ? details.relative_humidity : null;
+        const windSpeed = typeof details.wind_speed === "number" ? details.wind_speed * 3.6 : null;
+        const windGust = typeof details.wind_speed_of_gust === "number" ? details.wind_speed_of_gust * 3.6 : null;
+        const precip = item.data?.next_1_hours?.details?.precipitation_amount ?? item.data?.next_6_hours?.details?.precipitation_amount ?? 0;
+        const prob = item.data?.next_1_hours?.details?.probability_of_precipitation ?? item.data?.next_6_hours?.details?.probability_of_precipitation ?? null;
+        map.set(localStr, { temp, pressure, humidity, precip, prob, windSpeed, windGust });
+      }
+      return map;
+    }
+
+    async function loadData() {
+      const statusEl = document.getElementById("status");
+      statusEl.className = "status";
+      statusEl.textContent = "Friss adatok lekérése (Open-Meteo modellek és MET Norway)...";
+      const nowClock = new Date().toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" });
+      const [omRes, metnoRes] = await Promise.allSettled([fetchOpenMeteoMultiModel(), fetchMetNorway()]);
+      const om = omRes.status === "fulfilled" ? omRes.value : null;
+      const metnoMap = metnoRes.status === "fulfilled" ? metnoRes.value : new Map();
+
+      if (om) state.sourceMeta.openMeteo = { state: "ok", detail: nowClock };
+      else {
+        const reason = omRes.reason?.message || "elérési hiba";
+        state.sourceMeta.openMeteo = state.hourlyRows.length ? { state: "cache", detail: `${reason}, cache` } : { state: "err", detail: reason };
+      }
+      if (metnoRes.status === "fulfilled") state.sourceMeta.metNo = { state: "ok", detail: nowClock };
+      else {
+        const reason = metnoRes.reason?.message || "elérési hiba";
+        state.sourceMeta.metNo = state.hourlyRows.length ? { state: "cache", detail: `${reason}, cache` } : { state: "err", detail: reason };
+      }
+
+      if (!om) {
+        renderSourceBadges();
+        if (state.hourlyRows.length) {
+          statusEl.className = "status warn";
+          statusEl.textContent = `Élő lekérés sikertelen – gyorsítótárazott adatok láthatók (${formatAge(state.cacheSavedAt)}).`;
+          renderAll();
+        } else {
+          statusEl.className = "status err";
+          statusEl.textContent = "Nem sikerült betölteni az időjárási adatokat, és nincs mentett gyorsítótár.";
+        }
+        return;
+      }
+
+      if (om.current) {
+        state.stationCurrent = {
+          temp: om.current.temperature_2m,
+          feels: om.current.apparent_temperature ?? null,
+          precip: om.current.precipitation,
+          windSpeed: om.current.wind_speed_10m ?? null,
+          windGust: om.current.wind_gusts_10m ?? null,
+          pressure: om.current.pressure_msl ?? null,
+          humidity: om.current.relative_humidity_2m ?? null,
+          time: om.current.time
+        };
+      }
+
+      const times = om.hourly.time;
+      const rows = times.map((t, i) => {
+        const m = metnoMap.get(t);
+        const tVal = typeof m?.temp === "number" ? m.temp : null;
+        const snowFallback = (typeof m?.precip === "number" && tVal !== null && tVal <= 0) ? Number((m.precip * 0.7).toFixed(2)) : 0;
+        const feelsFallback = (tVal !== null && typeof m?.windSpeed === "number") ? Number((tVal - Math.min(4, m.windSpeed * 0.06)).toFixed(1)) : tVal;
+        return {
+          time: t, dayKey: t.slice(0, 10), hour: Number(t.slice(11, 13)),
+          temp: {
+            hu_eu: om.hourly.temperature_2m_icon_eu?.[i] ?? om.hourly.temperature_2m_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.temperature_2m_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.temperature_2m_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.temperature_2m_gfs_seamless?.[i] ?? null,
+            metno: m ? m.temp : null
+          },
+          feels: {
+            hu_eu: om.hourly.apparent_temperature_icon_eu?.[i] ?? om.hourly.apparent_temperature_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.apparent_temperature_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.apparent_temperature_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.apparent_temperature_gfs_seamless?.[i] ?? null,
+            metno: m ? feelsFallback : null
+          },
+          uv: {
+            hu_eu: om.hourly.uv_index_icon_eu?.[i] ?? om.hourly.uv_index_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.uv_index_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.uv_index_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.uv_index_gfs_seamless?.[i] ?? null,
+            metno: null
+          },
+          pressure: {
+            hu_eu: om.hourly.pressure_msl_icon_eu?.[i] ?? om.hourly.pressure_msl_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.pressure_msl_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.pressure_msl_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.pressure_msl_gfs_seamless?.[i] ?? null,
+            metno: m ? m.pressure : null
+          },
+          humidity: {
+            hu_eu: om.hourly.relative_humidity_2m_icon_eu?.[i] ?? om.hourly.relative_humidity_2m_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.relative_humidity_2m_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.relative_humidity_2m_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.relative_humidity_2m_gfs_seamless?.[i] ?? null,
+            metno: m ? m.humidity : null
+          },
+          precip: {
+            hu_eu: om.hourly.precipitation_icon_eu?.[i] ?? om.hourly.precipitation_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.precipitation_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.precipitation_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.precipitation_gfs_seamless?.[i] ?? null,
+            metno: m ? m.precip : null
+          },
+          snow: {
+            hu_eu: om.hourly.snowfall_icon_eu?.[i] ?? om.hourly.snowfall_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.snowfall_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.snowfall_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.snowfall_gfs_seamless?.[i] ?? null,
+            metno: m ? snowFallback : null
+          },
+          wind: {
+            hu_eu: om.hourly.wind_speed_10m_icon_eu?.[i] ?? om.hourly.wind_speed_10m_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.wind_speed_10m_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.wind_speed_10m_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.wind_speed_10m_gfs_seamless?.[i] ?? null,
+            metno: m ? m.windSpeed : null
+          },
+          gust: {
+            hu_eu: om.hourly.wind_gusts_10m_icon_eu?.[i] ?? om.hourly.wind_gusts_10m_icon_seamless?.[i] ?? null,
+            ecmwf: om.hourly.wind_gusts_10m_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.wind_gusts_10m_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.wind_gusts_10m_gfs_seamless?.[i] ?? null,
+            metno: m ? m.windGust : null
+          },
+          prob: {
+            hu_eu: om.hourly.precipitation_probability_icon_eu?.[i] ?? null,
+            ecmwf: om.hourly.precipitation_probability_ecmwf_ifs025?.[i] ?? null,
+            icon:  om.hourly.precipitation_probability_icon_seamless?.[i] ?? null,
+            gfs:   om.hourly.precipitation_probability_gfs_seamless?.[i] ?? null,
+            metno: m?.prob ?? null
+          }
+        };
+      });
+
+      const nowStr = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date()).replace(" ", "T").slice(0, 13) + ":00";
+      const startIdx = Math.max(0, rows.findIndex(r => r.time >= nowStr));
+      state.hourlyRows = rows.slice(startIdx);
+      saveCache();
+
+      if (metnoRes.status === "fulfilled") {
+        statusEl.className = "status";
+        statusEl.textContent = `Frissítve: ${new Date().toLocaleTimeString("hu-HU")} • Minden forrás aktív`;
+      } else {
+        statusEl.className = "status warn";
+        statusEl.textContent = `Frissítve (${new Date().toLocaleTimeString("hu-HU")}) • Open-Meteo friss, MET Norway átmenetileg nem elérhető`;
+      }
+      renderAll();
+    }
+
+    function getFilteredRows() {
+      if (state.selectedDay) return state.hourlyRows.filter(r => r.dayKey === state.selectedDay);
+      return state.mode === "48h" ? state.hourlyRows.slice(0, 48) : state.hourlyRows.slice(0, 168);
+    }
+
+    function renderDayStrip() {
+      const strip = document.getElementById("day-strip");
+      const clearBtn = document.getElementById("btn-clear-day");
+      const infoEl = document.getElementById("day-filter-info");
+      const byDay = new Map();
+      for (const r of state.hourlyRows) { if (!byDay.has(r.dayKey)) byDay.set(r.dayKey, []); byDay.get(r.dayKey).push(r); }
+      const days = [...byDay.entries()].slice(0, 7);
+      if (!days.length) { strip.replaceChildren(); return; }
+
+      const daySummaries = days.map(([dayKey, rows]) => {
+        const temps = rows.map(r => weightedAvg(r.temp)).filter(v => v !== null);
+        const minTemp = temps.length ? Math.min(...temps) : null;
+        const maxTemp = temps.length ? Math.max(...temps) : null;
+        const rainSum = rows.reduce((acc, r) => acc + (weightedAvg(r.precip) ?? 0), 0);
+        const snowSum = rows.reduce((acc, r) => acc + (weightedAvg(r.snow) ?? 0), 0);
+        const gusts = rows.map(r => weightedAvg(r.gust) ?? weightedAvg(r.wind)).filter(v => v !== null);
+        const maxGust = gusts.length ? Math.max(...gusts) : null;
+        const probs = rows.map(r => weightedAvg(r.prob)).filter(v => v !== null);
+        const maxProb = probs.length ? Math.max(...probs) : null;
+        const uvs = rows.map(r => weightedAvg(r.uv)).filter(v => v !== null);
+        const maxUv = uvs.length ? Math.max(...uvs) : null;
+        const dt = new Date(dayKey + "T12:00:00");
+        const dayName = dt.toLocaleDateString("hu-HU", { weekday: "short" }).replace(".", "");
+        const dateLabel = dt.toLocaleDateString("hu-HU", { month: "short", day: "numeric" });
+        return { dayKey, dayName, dateLabel, minTemp, maxTemp, rainSum, snowSum, maxGust, maxProb, maxUv };
+      });
+
+      const globalMin = Math.min(...daySummaries.map(d => d.minTemp ?? 0));
+      const globalMax = Math.max(...daySummaries.map(d => d.maxTemp ?? 1));
+      const span = Math.max(1, globalMax - globalMin);
+      const frag = document.createDocumentFragment();
+
+      daySummaries.forEach(d => {
+        const card = el("div", "day-card" + (state.selectedDay === d.dayKey ? " selected" : ""));
+        card.dataset.day = d.dayKey;
+        const top = el("div", "day-top");
+        top.append(el("span", "day-name", d.dayName), el("span", "day-date", d.dateLabel));
+        const tempWrap = el("div", "temp-bar-wrap");
+        const minSpan = el("span", "temp-min", d.minTemp !== null ? `${Math.round(d.minTemp)}°` : "–");
+        const track = el("div", "temp-track");
+        const fill = el("div", "temp-fill");
+        const leftPct = d.minTemp !== null ? ((d.minTemp - globalMin) / span) * 100 : 0;
+        const widthPct = (d.minTemp !== null && d.maxTemp !== null) ? Math.max(10, ((d.maxTemp - d.minTemp) / span) * 100) : 20;
+        fill.style.left = `${leftPct.toFixed(1)}%`;
+        fill.style.width = `${widthPct.toFixed(1)}%`;
+        track.appendChild(fill);
+        const maxSpan = el("span", "temp-max", d.maxTemp !== null ? `${Math.round(d.maxTemp)}°` : "–");
+        tempWrap.append(minSpan, track, maxSpan);
+        const rainRow = el("div", "day-rain-row");
+        rainRow.append(el("span", null, `${d.rainSum.toFixed(1)} mm`), el("span", "day-prob-badge", d.maxProb !== null ? `${Math.round(d.maxProb)}%` : "–"));
+        const metaRow = el("div", "day-meta-row");
+        metaRow.append(el("span", null, d.maxGust !== null ? `Lökés: ${Math.round(d.maxGust)} km/h` : "Szél: –"));
+        if (d.maxUv !== null) metaRow.appendChild(el("span", "day-uv-badge", `UV ${d.maxUv.toFixed(1)}`));
+        if (d.snowSum > 0.05) metaRow.appendChild(el("span", "day-snow-badge", `❄ ${d.snowSum.toFixed(1)} cm`));
+        card.addEventListener("click", () => { state.selectedDay = (state.selectedDay === d.dayKey) ? null : d.dayKey; renderAll(); });
+        card.append(top, tempWrap, rainRow, metaRow);
+        frag.appendChild(card);
+      });
+      strip.replaceChildren(frag);
+
+      if (state.selectedDay) { clearBtn.style.display = "inline-block"; infoEl.textContent = `Szűrt nap: ${state.selectedDay}`; }
+      else { clearBtn.style.display = "none"; infoEl.textContent = "Minden nap látható"; }
+    }
+
+    function updateNormalizedLabel() {
+      const weights = getNormalizedWeights();
+      const parts = SOURCES.filter(s => weights.has(s.id)).map(s => `${s.name}: ${Math.round(weights.get(s.id) * 100)}%`);
+      document.getElementById("normalized-info").textContent = parts.length ? "Súlyok: " + parts.join(" • ") : "Nincs aktív súlyozott forrás";
+    }
+
+    function updateAlertsAndKpis() {
+      if (state.stationCurrent) {
+        const fTxt = typeof state.stationCurrent.feels === "number" ? ` (hőérzet ${state.stationCurrent.feels.toFixed(1)} °C)` : "";
+        const wTxt = typeof state.stationCurrent.windSpeed === "number" ? ` • Szél: ${Math.round(state.stationCurrent.windSpeed)} km/h` : "";
+        const pTxt = typeof state.stationCurrent.pressure === "number" ? ` • ${Math.round(state.stationCurrent.pressure)} hPa` : "";
+        const hTxt = typeof state.stationCurrent.humidity === "number" ? ` • ${Math.round(state.stationCurrent.humidity)}%` : "";
+        document.getElementById("station-badge").textContent = `Budapest állomás mérés: ${state.stationCurrent.temp.toFixed(1)} °C${fTxt} • ${state.stationCurrent.precip.toFixed(1)} mm${wTxt}${pTxt}${hTxt}`;
+      }
+
+      const first = state.hourlyRows[0];
+      if (first) {
+        const wTemp = weightedAvg(first.temp);
+        const st = activeStats(first.temp);
+        document.getElementById("kpi-temp").textContent = wTemp !== null ? `${wTemp.toFixed(1)} °C` : "-- °C";
+        document.getElementById("kpi-temp-range").textContent = st.min !== null ? `Szórás: ${st.min.toFixed(1)}–${st.max.toFixed(1)} °C (Δ ${st.spread.toFixed(1)} °C)` : "Nincs adat";
+        const wFeels = weightedAvg(first.feels);
+        const fSt = activeStats(first.feels);
+        document.getElementById("kpi-feels").textContent = wFeels !== null ? `${wFeels.toFixed(1)} °C` : "-- °C";
+        document.getElementById("kpi-feels-sub").textContent = fSt.min !== null ? `Szórás: ${fSt.min.toFixed(1)}–${fSt.max.toFixed(1)} °C (Δ ${fSt.spread.toFixed(1)} °C)` : "Nincs adat";
+        const wWind = weightedAvg(first.wind);
+        const wGust = weightedAvg(first.gust);
+        const wSt = activeStats(first.wind);
+        document.getElementById("kpi-wind").textContent = wWind !== null ? `${Math.round(wWind)} km/h` : "-- km/h";
+        const gustTxt = wGust !== null ? `Lökés: ${Math.round(wGust)} km/h` : "Lökés: –";
+        const spreadTxt = wSt.spread !== null ? `Δ ${Math.round(wSt.spread)} km/h` : "–";
+        document.getElementById("kpi-wind-sub").textContent = `${gustTxt} • Szórás: ${spreadTxt}`;
+        const wPress = weightedAvg(first.pressure);
+        const pSt = activeStats(first.pressure);
+        document.getElementById("kpi-pressure").textContent = wPress !== null ? `${Math.round(wPress)} hPa` : "-- hPa";
+        document.getElementById("kpi-pressure-sub").textContent = pSt.min !== null ? `Szórás: ${Math.round(pSt.min)}–${Math.round(pSt.max)} hPa (Δ ${Math.round(pSt.spread)} hPa)` : "Nincs adat";
+        const wHum = weightedAvg(first.humidity);
+        const hSt = activeStats(first.humidity);
+        document.getElementById("kpi-humidity").textContent = wHum !== null ? `${Math.round(wHum)} %` : "-- %";
+        document.getElementById("kpi-humidity-sub").textContent = hSt.min !== null ? `Szórás: ${Math.round(hSt.min)}–${Math.round(hSt.max)} % (Δ ${Math.round(hSt.spread)} %)` : "Nincs adat";
+      }
+
+      const { rainMm, gustKmh, snowCm } = state.thresholds;
+      const viewRows = getFilteredRows();
+      const uvVals = viewRows.map(r => weightedAvg(r.uv)).filter(v => v !== null);
+      const maxUvInView = uvVals.length ? Math.max(...uvVals) : null;
+      document.getElementById("kpi-uv").textContent = maxUvInView !== null ? maxUvInView.toFixed(1) : "--";
+      document.getElementById("kpi-uv-sub").textContent = `Besorolás: ${uvCategoryLabel(maxUvInView)}`;
+      const snow24 = state.hourlyRows.slice(0, 24).reduce((acc, r) => acc + (weightedAvg(r.snow) ?? 0), 0);
+      const snow7d = state.hourlyRows.slice(0, 168).reduce((acc, r) => acc + (weightedAvg(r.snow) ?? 0), 0);
+      document.getElementById("kpi-snow-24").textContent = `${snow24.toFixed(1)} cm (24ó)`;
+      document.getElementById("kpi-snow-7d").textContent = `7 napos hóösszeg: ${snow7d.toFixed(1)} cm`;
+      const next6Probs = state.hourlyRows.slice(0, 6).map(r => weightedAvg(r.prob)).filter(v => v !== null);
+      document.getElementById("kpi-prob-6h").textContent = next6Probs.length ? `${Math.round(Math.max(...next6Probs))} %` : "-- %";
+      const rain24 = state.hourlyRows.slice(0, 24).reduce((acc, r) => acc + (weightedAvg(r.precip) ?? 0), 0);
+      const rain7d = state.hourlyRows.slice(0, 168).reduce((acc, r) => acc + (weightedAvg(r.precip) ?? 0), 0);
+      document.getElementById("kpi-rain-24").textContent = `${rain24.toFixed(1)} mm (24ó)`;
+      document.getElementById("kpi-rain-7d").textContent = `7 napos összeg: ${rain7d.toFixed(1)} mm`;
+      const alerted = viewRows.map(r => ({ time: r.time, prob: weightedAvg(r.prob), ev: evaluateRowAlerts(r) })).filter(item => item.ev.any);
+      document.getElementById("kpi-alerts").textContent = `${alerted.length} óra`;
+      document.getElementById("kpi-alert-sub").textContent = `Küszöbök: ${rainMm.toFixed(1)} mm • ${Math.round(gustKmh)} km/h • ${snowCm.toFixed(1)} cm`;
+      document.getElementById("banner-rain-val").textContent = rainMm.toFixed(1);
+      document.getElementById("banner-gust-val").textContent = String(Math.round(gustKmh));
+      document.getElementById("banner-snow-val").textContent = snowCm.toFixed(1);
+      const banner = document.getElementById("wx-alert-banner");
+      const chips = document.getElementById("alert-chips");
+      if (alerted.length > 0) {
+        banner.classList.add("active");
+        const frag = document.createDocumentFragment();
+        alerted.slice(0, 20).forEach(a => {
+          const pTxt = a.prob !== null ? `, ${Math.round(a.prob)}%` : "";
+          frag.appendChild(el("span", "alert-chip", `${a.time.replace("T", " ")} • ${a.ev.reasons.join(" • ")}${pTxt}`));
+        });
+        chips.replaceChildren(frag);
+      } else {
+        banner.classList.remove("active");
+        chips.replaceChildren();
+      }
+    }
+
+    function renderCharts() {
+      const tempCanvas = document.getElementById("tempChart");
+      const rainCanvas = document.getElementById("rainChart");
+      const windCanvas = document.getElementById("windChart");
+      const tempFallback = document.getElementById("temp-chart-fallback");
+      const rainFallback = document.getElementById("rain-chart-fallback");
+      const windFallback = document.getElementById("wind-chart-fallback");
+      if (typeof Chart === "undefined") {
+        [tempCanvas, rainCanvas, windCanvas].forEach(c => { c.style.display = "none"; });
+        [tempFallback, rainFallback, windFallback].forEach(f => { f.classList.add("active"); });
+        return;
+      }
+      [tempCanvas, rainCanvas, windCanvas].forEach(c => { c.style.display = "block"; });
+      [tempFallback, rainFallback, windFallback].forEach(f => { f.classList.remove("active"); });
+
+      const rows = getFilteredRows();
+      const active = SOURCES.filter(s => s.enabled);
+      const labels = rows.map(r => r.time.replace("T", " ").slice(5, 16));
+      const maxVals = rows.map(r => { const st = activeStats(r.temp); return st.max !== null ? Number(st.max.toFixed(1)) : null; });
+      const minVals = rows.map(r => { const st = activeStats(r.temp); return st.min !== null ? Number(st.min.toFixed(1)) : null; });
+
+      const tempDatasets = [
+        { label: "Modell-max (°C)", data: maxVals, borderColor: "rgba(148,163,184,0.35)", backgroundColor: "rgba(148,163,184,0.16)", borderWidth: 1, pointRadius: 0, fill: "+1", tension: 0.25 },
+        { label: "Modell-min (°C)", data: minVals, borderColor: "rgba(148,163,184,0.35)", backgroundColor: "rgba(148,163,184,0.16)", borderWidth: 1, pointRadius: 0, fill: false, tension: 0.25 },
+        ...active.map(src => ({ label: src.name + " (°C)", data: rows.map(r => r.temp[src.id]), borderColor: src.color, backgroundColor: src.color, borderWidth: 1.7, pointRadius: rows.length <= 48 ? 2 : 0, tension: 0.25 })),
+        { label: "Súlyozott átlag (°C)", data: rows.map(r => { const w = weightedAvg(r.temp); return w !== null ? Number(w.toFixed(1)) : null; }), borderColor: "#f8fafc", borderDash: [5, 4], borderWidth: 2.6, pointRadius: 0, tension: 0.25 },
+        { label: "Hőérzet (°C)", data: rows.map(r => { const f = weightedAvg(r.feels); return f !== null ? Number(f.toFixed(1)) : null; }), borderColor: "#fca5a5", borderDash: [2, 3], borderWidth: 2, pointRadius: 0, tension: 0.25 }
+      ];
+
+      const rainDatasets = [
+        ...active.map(src => ({ label: src.name + " (mm)", data: rows.map(r => r.precip[src.id]), backgroundColor: src.color + "aa", borderRadius: 3, yAxisID: "y" })),
+        { label: "Súlyozott hóesés (cm)", data: rows.map(r => { const s = weightedAvg(r.snow); return s !== null ? Number(s.toFixed(1)) : 0; }), backgroundColor: "rgba(224,242,254,0.85)", borderColor: "#bae6fd", borderWidth: 1, borderRadius: 3, yAxisID: "y" },
+        { type: "line", label: `Csapadék küszöb (${state.thresholds.rainMm.toFixed(1)} mm)`, data: rows.map(() => state.thresholds.rainMm), borderColor: "#fbbf24", borderDash: [6, 4], borderWidth: 2, pointRadius: 0, fill: false, yAxisID: "y" },
+        { type: "line", label: "Csapadék esélye (%)", data: rows.map(r => { const p = weightedAvg(r.prob); return p !== null ? Math.round(p) : null; }), borderColor: "#2dd4bf", backgroundColor: "#2dd4bf", borderWidth: 2, pointRadius: 0, tension: 0.25, yAxisID: "y1" }
+      ];
+
+      const windDatasets = [
+        ...active.map(src => ({ label: src.name + " szél (km/h)", data: rows.map(r => r.wind?.[src.id] ?? null), borderColor: src.color, backgroundColor: src.color, borderWidth: 1.7, pointRadius: rows.length <= 48 ? 2 : 0, tension: 0.25 })),
+        { label: "Súlyozott széllökés (km/h)", data: rows.map(r => { const g = weightedAvg(r.gust); return g !== null ? Math.round(g) : null; }), borderColor: "#f8fafc", borderDash: [5, 4], borderWidth: 2.3, pointRadius: 0, tension: 0.25 },
+        { label: `Lökés küszöb (${Math.round(state.thresholds.gustKmh)} km/h)`, data: rows.map(() => state.thresholds.gustKmh), borderColor: "#fbbf24", borderDash: [6, 4], borderWidth: 2, pointRadius: 0, fill: false, tension: 0 }
+      ];
+
+      if (tempChart) tempChart.destroy();
+      if (rainChart) rainChart.destroy();
+      if (windChart) windChart.destroy();
+
+      const gridColor = "rgba(255,255,255,0.06)";
+      const tickColor = "#9aa7c7";
+      const commonScales = (yCallback) => ({
+        x: { ticks: { color: tickColor, maxTicksLimit: 12 }, grid: { color: gridColor } },
+        y: { ticks: { color: tickColor, callback: yCallback }, grid: { color: gridColor } }
+      });
+
+      tempChart = new Chart(tempCanvas, { type: "line", data: { labels, datasets: tempDatasets }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: commonScales(v => v + " °C") } });
+      rainChart = new Chart(rainCanvas, { type: "bar", data: { labels, datasets: rainDatasets }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { ticks: { color: tickColor, maxTicksLimit: 12 }, grid: { color: gridColor } }, y: { beginAtZero: true, position: "left", ticks: { color: tickColor, callback: v => v + " mm/cm" }, grid: { color: gridColor } }, y1: { min: 0, max: 100, position: "right", ticks: { color: "#2dd4bf", callback: v => v + " %" }, grid: { drawOnChartArea: false } } } } });
+      windChart = new Chart(windCanvas, { type: "line", data: { labels, datasets: windDatasets }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, plugins: { legend: { labels: { color: "#e2e8f0" } } }, scales: { x: { ticks: { color: tickColor, maxTicksLimit: 12 }, grid: { color: gridColor } }, y: { beginAtZero: true, ticks: { color: tickColor, callback: v => v + " km/h" }, grid: { color: gridColor } } } } });
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("forecast-tbody");
+      const rows = getFilteredRows();
+      const fmt1 = v => (typeof v === "number" && !Number.isNaN(v)) ? v.toFixed(1) : "–";
+      const maxRainInView = Math.max(state.thresholds.rainMm, 1.5, ...rows.map(r => weightedAvg(r.precip) ?? 0));
+      const frag = document.createDocumentFragment();
+      rows.forEach(r => {
+        const tW = weightedAvg(r.temp);
+        const fW = weightedAvg(r.feels);
+        const uvW = weightedAvg(r.uv);
+        const pW = weightedAvg(r.pressure);
+        const hW = weightedAvg(r.humidity);
+        const wW = weightedAvg(r.wind);
+        const probW = weightedAvg(r.prob);
+        const tSt = activeStats(r.temp);
+        const ev = evaluateRowAlerts(r);
+        const barPct = Math.min(100, (ev.rain / maxRainInView) * 100);
+        const isNight = r.hour < 6 || r.hour >= 20;
+        const tr = el("tr", ev.any ? "wx-alert" : "");
+        const tdTime = el("td");
+        tdTime.append(buildWeatherIconNode(ev.rain, ev.snow, probW, isNight), document.createTextNode(r.time.replace("T", " ")));
+        const tdTempW = el("td");
+        tdTempW.appendChild(el("strong", null, fmt1(tW)));
+        if (tSt.spread !== null) tdTempW.appendChild(el("span", "spread-pill", `±${(tSt.spread / 2).toFixed(1)}`));
+        const tdFeels = el("td");
+        tdFeels.appendChild(el("span", "feels-pill", fW !== null ? `${fW.toFixed(1)} °C` : "–"));
+        const tdUv = el("td");
+        tdUv.appendChild(el("span", uvBadgeClass(uvW), uvW !== null ? uvW.toFixed(1) : "–"));
+        const tdPressure = el("td");
+        tdPressure.appendChild(el("span", "pressure-pill", pW !== null ? `${Math.round(pW)} hPa` : "–"));
+        const tdHumidity = el("td");
+        tdHumidity.appendChild(el("span", "humidity-pill", hW !== null ? `${Math.round(hW)}%` : "–"));
+        const tdProb = el("td");
+        tdProb.appendChild(el("span", "prob-pill", probW !== null ? `${Math.round(probW)}%` : "–"));
+        const tdRainW = el("td", ev.overRain ? "alert-cell" : "");
+        const wrap = el("div", "rain-cell-wrap");
+        const track = el("div", "rain-bar-track");
+        const fill = el("div", "rain-bar-fill" + (ev.overRain ? " over" : ""));
+        fill.style.setProperty("--bar-pct", `${barPct.toFixed(0)}%`);
+        track.appendChild(fill);
+        wrap.append(el("span", null, ev.rain.toFixed(1)), track);
+        tdRainW.appendChild(wrap);
+        const tdSnow = el("td", ev.overSnow ? "alert-cell" : "");
+        if (ev.snow > 0.05 || ev.overSnow) tdSnow.appendChild(el("span", "snow-pill" + (ev.overSnow ? " over" : ""), `${ev.snow.toFixed(1)} cm`));
+        else tdSnow.textContent = "0.0";
+        const tdWind = el("td", ev.overGust ? "alert-cell" : "");
+        if (wW !== null || ev.gust > 0) {
+          const baseWind = wW !== null ? Math.round(wW) : "–";
+          const gustPart = ev.gust > 0 ? ` / ${Math.round(ev.gust)}` : "";
+          tdWind.appendChild(el("span", "wind-pill" + (ev.overGust ? " over" : ""), `${baseWind}${gustPart}`));
+        } else tdWind.textContent = "–";
+        tr.append(tdTime, tdTempW, tdFeels, tdUv, tdPressure, tdHumidity, tdProb, tdRainW, tdSnow, tdWind,
+          el("td", null, fmt1(r.temp.hu_eu)), el("td", null, fmt1(r.temp.ecmwf)), el("td", null, fmt1(r.temp.icon)), el("td", null, fmt1(r.temp.gfs)), el("td", null, fmt1(r.temp.metno)),
+          el("td", null, fmt1(r.precip.hu_eu)), el("td", null, fmt1(r.precip.ecmwf)), el("td", null, fmt1(r.precip.icon)), el("td", null, fmt1(r.precip.gfs)), el("td", null, fmt1(r.precip.metno)));
+        frag.appendChild(tr);
+      });
+      tbody.replaceChildren(frag);
+    }
+
+    function renderAll() {
+      renderHero();
+      renderSourceBadges();
+      renderDayStrip();
+      updateNormalizedLabel();
+      updateAlertsAndKpis();
+      renderCharts();
+      renderTable();
+    }
+
+    document.getElementById("btn-toggle-table").addEventListener("click", () => { state.tableCollapsed = !state.tableCollapsed; applyTableCollapseUi(); savePreferences(); });
+    document.getElementById("threshold-rain-input").addEventListener("input", e => { const val = parseFloat(e.target.value); state.thresholds.rainMm = (!Number.isNaN(val) && val >= 0) ? val : 0; savePreferences(); renderAll(); });
+    document.getElementById("threshold-gust-input").addEventListener("input", e => { const val = parseFloat(e.target.value); state.thresholds.gustKmh = (!Number.isNaN(val) && val >= 0) ? val : 0; savePreferences(); renderAll(); });
+    document.getElementById("threshold-snow-input").addEventListener("input", e => { const val = parseFloat(e.target.value); state.thresholds.snowCm = (!Number.isNaN(val) && val >= 0) ? val : 0; savePreferences(); renderAll(); });
+    document.getElementById("auto-refresh-select").addEventListener("change", e => { state.autoRefreshMs = Number(e.target.value) || 0; savePreferences(); setupAutoRefresh(); });
+    document.getElementById("btn-reset-weights").addEventListener("click", () => {
+      SOURCES.forEach(s => { s.weight = s.defaultWeight; s.enabled = true; });
+      state.thresholds = { ...DEFAULT_THRESHOLDS };
+      state.mode = "48h"; state.autoRefreshMs = 3600000; state.tableCollapsed = false; state.selectedDay = null;
+      try { localStorage.removeItem(PREFS_KEY); localStorage.removeItem("bp_weather_prefs_v4"); localStorage.removeItem("bp_weather_prefs_v3"); } catch (_) {}
+      syncUiFromState(); setupAutoRefresh(); renderAll();
+    });
+    document.getElementById("btn-clear-day").addEventListener("click", () => { state.selectedDay = null; renderAll(); });
+    document.getElementById("btn-48h").addEventListener("click", () => { state.selectedDay = null; state.mode = "48h"; document.getElementById("btn-48h").classList.add("active"); document.getElementById("btn-7d").classList.remove("active"); savePreferences(); renderAll(); });
+    document.getElementById("btn-7d").addEventListener("click", () => { state.selectedDay = null; state.mode = "7d"; document.getElementById("btn-7d").classList.add("active"); document.getElementById("btn-48h").classList.remove("active"); savePreferences(); renderAll(); });
+    document.getElementById("btn-refresh").addEventListener("click", loadData);
+
+    loadPreferences();
+    buildWeightControls();
+    syncUiFromState();
+    setupAutoRefresh();
+    if (loadCache()) renderAll();
+    loadData();
+  </script>
+</body>
+</html>
